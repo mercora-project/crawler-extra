@@ -1,0 +1,7 @@
+_commit: v0.1.4
+_src_path: ./mercora-crawler-template
+allowed_domain: extra.com
+country_code: sa
+currency: SAR
+store_name: eXtra
+store_slug: extra

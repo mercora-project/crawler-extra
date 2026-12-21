@@ -88,3 +88,39 @@ def test_build_unbxd_search_url_includes_expected_params(monkeypatch):
     assert "facet=false" in url
     assert "rows=100" in url
     assert "start=200" in url
+
+
+def test_category_urls_daemon_stays_alive_and_consumes_start_url_trigger(monkeypatch):
+    from unittest.mock import MagicMock
+    import pytest
+    from scrapy.exceptions import DontCloseSpider
+
+    monkeypatch.setenv("SCRAPY_SETTINGS_MODULE", "extra.settings")
+    settings = get_project_settings()
+    crawler = Crawler(CategoryUrlSpider, settings)
+
+    spider = CategoryUrlSpider.from_crawler(crawler, countries="bh", save_to_redis="true")
+    mock_svc = MagicMock()
+    mock_svc.get_start_url_key.return_value = "mercora:extra:start_url"
+    mock_svc.pop_start_job.side_effect = [None, {"country": "om"}]
+    spider.redis_service = mock_svc
+    spider.daemon_mode = True
+    spider.daemon_poll_interval = 0.0
+    spider.crawler.engine = MagicMock()
+
+    with pytest.raises(DontCloseSpider):
+        spider.spider_idle()
+    assert spider.crawler.engine.crawl.call_count == 0
+
+    with pytest.raises(DontCloseSpider):
+        spider.spider_idle()
+    assert spider.crawler.engine.crawl.call_count == 1
+    assert spider.active_job_countries == ["om"]
+
+    one_shot_spider = CategoryUrlSpider.from_crawler(crawler, countries="bh", one_shot="true")
+    assert one_shot_spider.daemon_mode is False
+    assert one_shot_spider.spider_idle() is None
+
+    dry_spider = CategoryUrlSpider.from_crawler(crawler, countries="bh", save_to_redis="false")
+    assert dry_spider.daemon_mode is False
+    assert dry_spider.spider_idle() is None

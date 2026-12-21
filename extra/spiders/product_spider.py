@@ -303,6 +303,18 @@ class ProductSpider(scrapy.Spider):
         return targets
 
     async def start(self):
+        key_root = self.redis_key_prefix.split(":")[0] if ":" in self.redis_key_prefix else self.redis_key_prefix
+        queue_keys = [
+            f"{key_root}:{self.store_name}:{c_code}:urls_to_crawl"
+            for c_code in self.target_countries
+        ]
+        self.logger.info(
+            "ProductSpider started | countries=%s | daemon=%s | Polling urls_to_crawl key(s): %s",
+            list(self.target_countries.keys()),
+            self.daemon_mode,
+            queue_keys,
+        )
+
         if self.direct_mode:
             for target in self._load_direct_targets():
                 if self.max_items is not None and self.scheduled_count >= self.max_items:

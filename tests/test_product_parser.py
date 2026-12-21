@@ -237,3 +237,23 @@ def test_targeted_sku_and_url_request_builder(monkeypatch):
     assert len(yielded) == 1
     assert yielded[0].sku == "100462499"
     assert parse_unbxd_response("bad json", country=SA_COUNTRY) == []
+
+
+def test_category_path_beats_unordered_all_categories_en():
+    doc = {
+        "productCode": "100462499",
+        "nameEn": "Apple iPhone 17 Pro Max",
+        "price": 4999,
+        "inStockFlag": "true",
+        "allCategoriesEn": ["Mobiles", "Mobiles & Tablets", "Smartphone"],
+        "categoryPath": [
+            "Mobiles & Tablets",
+            "Mobiles & Tablets>Mobiles",
+            "Mobiles & Tablets>Mobiles>Smartphone",
+        ],
+    }
+    item = parse_unbxd_product(doc, country=SA_COUNTRY)
+    assert item is not None
+    attrs = json.loads(item["raw_attributes_json"])
+    assert attrs["breadcrumbs"] == ["Mobiles & Tablets", "Mobiles", "Smartphone"]
+    assert attrs["category_path"] == "Mobiles & Tablets > Mobiles > Smartphone"

@@ -197,19 +197,24 @@ def _extract_seller(doc: Dict[str, Any]) -> Tuple[bool, str]:
 
 
 def _extract_breadcrumbs(doc: Dict[str, Any]) -> List[str]:
+    cat_path = doc.get("categoryPath")
+    if isinstance(cat_path, list) and cat_path:
+        candidates = [str(c).strip() for c in cat_path if c is not None and str(c).strip()]
+        if candidates:
+            deepest = max(candidates, key=lambda s: (s.count(">"), len(s)))
+            parts = [part.strip() for part in deepest.split(">") if part.strip()]
+            if parts:
+                return parts
+    elif isinstance(cat_path, str) and cat_path.strip():
+        parts = [part.strip() for part in cat_path.split(">") if part.strip()]
+        if parts:
+            return parts
+
     all_cats = doc.get("allCategoriesEn")
     if isinstance(all_cats, list) and all_cats:
         cleaned = [str(c).strip() for c in all_cats if c is not None and str(c).strip()]
         if cleaned:
             return cleaned
-
-    cat_path = doc.get("categoryPath")
-    if isinstance(cat_path, list) and cat_path:
-        deepest = max((str(c).strip() for c in cat_path if c), key=lambda s: s.count(">"), default="")
-        if deepest:
-            return [part.strip() for part in deepest.split(">") if part.strip()]
-    elif isinstance(cat_path, str) and cat_path.strip():
-        return [part.strip() for part in cat_path.split(">") if part.strip()]
 
     return []
 

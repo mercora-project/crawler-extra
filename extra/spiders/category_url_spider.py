@@ -38,6 +38,7 @@ class CategoryUrlSpider(scrapy.Spider):
         max_pages: Optional[str] = None,
         save_to_redis: Optional[str] = None,
         daemon: Optional[str] = None,
+        one_shot: Optional[str] = None,
         *args,
         **kwargs,
     ):
@@ -48,6 +49,8 @@ class CategoryUrlSpider(scrapy.Spider):
         self._max_pages_arg = int(max_pages) if max_pages is not None else None
         self.save_to_redis = _parse_bool(save_to_redis)
         self._daemon_arg = _parse_bool(daemon)
+        self._one_shot_arg = bool(_parse_bool(one_shot)) if one_shot is not None else False
+        self.has_initial_seed = bool(self._countries_arg or self._categories_arg or self._urls_arg)
 
         self.store_name = "extra"
         self.page_size = UNBXD_PAGE_SIZE
@@ -113,8 +116,7 @@ class CategoryUrlSpider(scrapy.Spider):
         selected_codes = self._expand_country_codes(raw_codes)
         self.target_countries = [self.countries_map[code] for code in selected_codes]
 
-        has_cli_targets = bool(self._countries_arg or self._categories_arg or self._urls_arg)
-        if self.save_to_redis is not False and (self._daemon_arg is True or not has_cli_targets):
+        if self.save_to_redis is not False:
             svc = RedisService(
                 host=self.redis_host,
                 port=self.redis_port,
@@ -124,13 +126,15 @@ class CategoryUrlSpider(scrapy.Spider):
             if svc.is_connected():
                 self.redis_service = svc
 
-        if self._daemon_arg is not None:
+        if self.save_to_redis is False or self._one_shot_arg:
+            self.daemon_mode = False
+        elif self._daemon_arg is not None:
             self.daemon_mode = bool(self._daemon_arg)
         else:
-            self.daemon_mode = (not has_cli_targets) and (self.redis_service is not None)
+            self.daemon_mode = self.redis_service is not None
 
     def _resolve_job(self, job: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Optional[int], List[str]]:
-        raw_countries = job.get("countries")
+        raw_countries = job.get("countries") or ([job["country"]] if job.get("country") else None)
         if raw_countries:
             codes = self._expand_country_codes([str(c) for c in raw_countries])
             countries = [self.countries_map[c] for c in codes]
@@ -209,7 +213,21 @@ class CategoryUrlSpider(scrapy.Spider):
         return requests
 
     async def start(self):
-        if not self.daemon_mode:
+        start_key = (
+            self.redis_service.get_start_url_key(self.store_name)
+            if self.redis_service
+            else f"mercora:{self.store_name}:start_url"
+        )
+        self.logger.info(
+            "CategoryUrlSpider started | countries=%s | daemon=%s | Polling start_url key(s): [%s]",
+            [c["code"] for c in self.target_countries],
+            self.daemon_mode,
+            start_key,
+        )
+
+        if self.has_initial_seed or not self.daemon_mode:
+            if self.daemon_mode:
+                self.active_job_countries = [c["code"] for c in self.target_countries]
             for req in self._build_job_requests(self.target_countries):
                 yield req
             return
@@ -225,11 +243,6 @@ class CategoryUrlSpider(scrapy.Spider):
                     yield req
                 return
 
-        start_key = (
-            self.redis_service.get_start_url_key(self.store_name)
-            if self.redis_service
-            else f"mercora:{self.store_name}:start_url"
-        )
         self.logger.info("Daemon waiting on %s...", start_key)
 
     def spider_idle(self, spider=None):

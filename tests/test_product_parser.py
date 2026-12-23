@@ -257,3 +257,27 @@ def test_category_path_beats_unordered_all_categories_en():
     attrs = json.loads(item["raw_attributes_json"])
     assert attrs["breadcrumbs"] == ["Mobiles & Tablets", "Mobiles", "Smartphone"]
     assert attrs["category_path"] == "Mobiles & Tablets > Mobiles > Smartphone"
+
+
+def test_extra_loop_b_storefront_url_and_model_number_validation(monkeypatch):
+    doc = {
+        "productCode": "100462499",
+        "nameEn": "Sony WH-1000XM5 Wireless Headphones",
+        "brandEn": "Sony",
+        "modelNumber": "N/A",
+        "price": 1299,
+        "inStockFlag": "true",
+    }
+    item = parse_unbxd_product(doc, country=SA_COUNTRY)
+    assert item is not None
+    assert item["model_number"] == "WH-1000XM5"
+
+    monkeypatch.setenv("SCRAPY_SETTINGS_MODULE", "extra.settings")
+    settings = get_project_settings()
+    crawler = Crawler(ProductSpider, settings)
+    spider = ProductSpider.from_crawler(crawler, countries="sa", save_to_redis="false")
+    req = spider._make_pdp_request({"sku": "batch:sa:abc", "url": "https://www.extra.com/en-bh/some-item/p/100470788", "country_code": "sa"})
+    assert req is not None
+    assert "search.unbxd.io" in req.url
+    assert "100470788" in req.url
+    assert req.meta["country"]["code"] == "bh"

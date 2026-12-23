@@ -196,13 +196,22 @@ class ProductSpider(scrapy.Spider):
         c_code = str(target.get("country_code") or self.default_country.get("code", "sa")).strip().lower()
         country = self.target_countries.get(c_code) or self.countries_map.get(c_code) or self.default_country
 
-        target_url = target.get("url")
+        raw_url = str(target.get("url") or "").strip()
+        target_url = raw_url if "search.unbxd.io" in raw_url else ""
         if not target_url:
             raw_sku = str(target.get("sku") or "").strip()
-            if not raw_sku:
-                return None
-            sku_list = [s.strip() for s in raw_sku.split(",") if s.strip()]
+            sku_list: List[str] = []
+            if raw_sku and not raw_sku.startswith("batch:"):
+                sku_list = [s.strip() for s in raw_sku.split(",") if s.strip()]
+            elif raw_url:
+                detected_country, detected_sku = extract_country_and_sku_from_url(raw_url)
+                if detected_country and detected_country in self.countries_map:
+                    c_code = detected_country
+                    country = self.countries_map[c_code]
+                if detected_sku:
+                    sku_list = [detected_sku]
             if not sku_list:
+                self.logger.warning("Could not resolve eXtra Unbxd API URL from target: %s", target)
                 return None
             target_url = build_unbxd_sku_batch_url(country, sku_list)
 

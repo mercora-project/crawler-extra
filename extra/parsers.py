@@ -12,6 +12,7 @@ from extra.services.tools import (
     calculate_discount_percent,
     canonicalize_url,
     clean_title,
+    extract_model_and_mpn,
     normalize_brand,
     normalize_specs,
     parse_price,
@@ -462,7 +463,21 @@ def parse_unbxd_product(
     is_first_party, seller_name = _extract_seller(doc)
     discount_percent = calculate_discount_percent(current_price, original_price) or 0.0
 
-    mpn = _first_str(doc.get("modelNumber"))
+    specs_dict = _parse_top_specs(doc.get("topXClassifAttributsEn"))
+    raw_mpn = _first_str(doc.get("modelNumber"))
+    mpn = None
+    if raw_mpn:
+        mpn_lower = raw_mpn.lower()
+        brand_lower = brand.lower() if brand else ""
+        if (
+            len(raw_mpn) >= 3
+            and mpn_lower not in IGNORED_BRAND_VALUES
+            and (not brand_lower or mpn_lower != brand_lower)
+            and any(ch.isdigit() for ch in raw_mpn)
+        ):
+            mpn = raw_mpn
+    if not mpn:
+        mpn = extract_model_and_mpn(title, specs_dict, brand=brand)
     gtin = extract_valid_gtin(doc.get("barCode"))
 
     breadcrumbs = _extract_breadcrumbs(doc)
@@ -471,7 +486,6 @@ def parse_unbxd_product(
     cat_name = (category or {}).get("name", "") or category_path
 
     images = _extract_images(doc)
-    specs_dict = _parse_top_specs(doc.get("topXClassifAttributsEn"))
     rating = _parse_rating(doc.get("rating"))
     rating_count = _parse_int(doc.get("numberOfReviews"))
     condition = _normalize_condition(doc.get("condition"))
